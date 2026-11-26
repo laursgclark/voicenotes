@@ -1,10 +1,25 @@
+
 const express = require('express')
 const mongoose = require('mongoose')
 const Note = require('../models/Note')
 const containsProhibitedWords = require('../moderation')
 const requireAdmin = require('../middleware/requireAdmin')
 
+const rateLimitModule = require('express-rate-limit')
+const rateLimit = rateLimitModule.rateLimit || rateLimitModule
+
 const router = express.Router()
+
+// Limit public submissions to 3 per IP every 24 hours
+const submissionLimiter = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    message: 'You have reached the submission limit. Please try again in 24 hours.'
+  }
+})
 
 // Validate Spotify track URLs
 function validateSpotifyUrl(url) {
@@ -38,34 +53,35 @@ function hasProhibitedContent(displayName, message, song) {
 }
 
 // CREATE: Submit a new note
-router.post('/', async (req, res) => {
+router.post('/', submissionLimiter, async (req, res) => {
   try {
-    const { displayName, message, song } = req.body
+    const { displayName, message, song } = req.body || {}
+
     // Validate submission fields
-if (
-  (displayName !== undefined &&
-    (typeof displayName !== 'string' || displayName.length > 30)) ||
+    if (
+      (displayName !== undefined &&
+        (typeof displayName !== 'string' || displayName.length > 30)) ||
 
-  typeof message !== 'string' ||
-  !message.trim() ||
-  message.trim().length > 500 ||
+      typeof message !== 'string' ||
+      !message.trim() ||
+      message.trim().length > 500 ||
 
-  !song ||
-  typeof song !== 'object' ||
-  typeof song.title !== 'string' ||
-  !song.title.trim() ||
-  song.title.trim().length > 150 ||
+      !song ||
+      typeof song !== 'object' ||
+      typeof song.title !== 'string' ||
+      !song.title.trim() ||
+      song.title.trim().length > 150 ||
 
-  typeof song.artist !== 'string' ||
-  !song.artist.trim() ||
-  song.artist.trim().length > 100 ||
+      typeof song.artist !== 'string' ||
+      !song.artist.trim() ||
+      song.artist.trim().length > 100 ||
 
-  typeof song.spotifyUrl !== 'string'
-) {
-  return res.status(400).json({
-    message: 'Please check your submission fields and try again.'
-  })
-}
+      typeof song.spotifyUrl !== 'string'
+    ) {
+      return res.status(400).json({
+        message: 'Please check your submission fields and try again.'
+      })
+    }
 
     // Check for prohibited language
     if (hasProhibitedContent(displayName, message, song)) {
@@ -75,7 +91,7 @@ if (
     }
 
     // Validate Spotify URL
-    const spotifyMatch = validateSpotifyUrl(song?.spotifyUrl)
+    const spotifyMatch = validateSpotifyUrl(song.spotifyUrl)
 
     if (!spotifyMatch) {
       return res.status(400).json({
@@ -98,13 +114,13 @@ if (
     const savedNote = await newNote.save()
 
     res.status(201).json(savedNote)
-} catch (error) {
-  console.error('Create note error:', error.message)
+  } catch (error) {
+    console.error('Create note error:', error.message)
 
-  res.status(400).json({
-    message: 'Could not create note. Please check your submission.'
-  })
-}
+    res.status(400).json({
+      message: 'Could not create note. Please check your submission.'
+    })
+  }
 })
 
 // READ: Retrieve all notes
@@ -145,97 +161,96 @@ router.get('/:id', async (req, res) => {
   }
 })
 
-
-  // UPDATE
-  router.put('/:id', requireAdmin, async (req, res) => {
-    try {
-      if (!mongoose.isValidObjectId(req.params.id)) {
-        return res.status(400).json({
-          message: 'Invalid note ID'
-        })
-      }
-
-      const { displayName, message, song } = req.body
-
-      // Validate all fields
-      if (
-        (displayName !== undefined &&
-          (typeof displayName !== 'string' || displayName.length > 30)) ||
-
-        typeof message !== 'string' ||
-        !message.trim() ||
-        message.trim().length > 500 ||
-
-        !song ||
-        typeof song !== 'object' ||
-        typeof song.title !== 'string' ||
-        !song.title.trim() ||
-        song.title.trim().length > 150 ||
-
-        typeof song.artist !== 'string' ||
-        !song.artist.trim() ||
-        song.artist.trim().length > 100 ||
-
-        typeof song.spotifyUrl !== 'string'
-      ) {
-        return res.status(400).json({
-          message: 'Please check your submission fields and try again.'
-        })
-      }
-
-      // Check for prohibited content
-      if (hasProhibitedContent(displayName, message, song)) {
-        return res.status(400).json({
-          message: 'Your submission contains prohibited language.'
-        })
-      }
-
-      // Validate Spotify track URL
-      const spotifyMatch = validateSpotifyUrl(song.spotifyUrl)
-
-      if (!spotifyMatch) {
-        return res.status(400).json({
-          message: 'Please provide a valid Spotify track URL.'
-        })
-      }
-
-      const spotifyId = spotifyMatch[1]
-
-      const updatedNote = await Note.findByIdAndUpdate(
-        req.params.id,
-        {
-          displayName: displayName || '',
-          message: message.trim(),
-          song: {
-            title: song.title.trim(),
-            artist: song.artist.trim(),
-            spotifyUrl: song.spotifyUrl,
-            spotifyId
-          }
-        },
-        {
-          new: true,
-          runValidators: true
-        }
-      )
-
-      if (!updatedNote) {
-        return res.status(404).json({
-          message: 'Note not found'
-        })
-      }
-
-      res.json(updatedNote)
-    } catch (error) {
-      console.error('Update note error:', error.message)
-
-      res.status(400).json({
-        message: 'Could not update note. Please check your submission.'
+// UPDATE: Edit an existing note (admin only)
+router.put('/:id', requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        message: 'Invalid note ID'
       })
     }
-  })
-   
-// DELETE: Remove a note
+
+    const { displayName, message, song } = req.body || {}
+
+    // Validate all fields
+    if (
+      (displayName !== undefined &&
+        (typeof displayName !== 'string' || displayName.length > 30)) ||
+
+      typeof message !== 'string' ||
+      !message.trim() ||
+      message.trim().length > 500 ||
+
+      !song ||
+      typeof song !== 'object' ||
+      typeof song.title !== 'string' ||
+      !song.title.trim() ||
+      song.title.trim().length > 150 ||
+
+      typeof song.artist !== 'string' ||
+      !song.artist.trim() ||
+      song.artist.trim().length > 100 ||
+
+      typeof song.spotifyUrl !== 'string'
+    ) {
+      return res.status(400).json({
+        message: 'Please check your submission fields and try again.'
+      })
+    }
+
+    // Check for prohibited content
+    if (hasProhibitedContent(displayName, message, song)) {
+      return res.status(400).json({
+        message: 'Your submission contains prohibited language.'
+      })
+    }
+
+    // Validate Spotify track URL
+    const spotifyMatch = validateSpotifyUrl(song.spotifyUrl)
+
+    if (!spotifyMatch) {
+      return res.status(400).json({
+        message: 'Please provide a valid Spotify track URL.'
+      })
+    }
+
+    const spotifyId = spotifyMatch[1]
+
+    const updatedNote = await Note.findByIdAndUpdate(
+      req.params.id,
+      {
+        displayName: displayName || '',
+        message: message.trim(),
+        song: {
+          title: song.title.trim(),
+          artist: song.artist.trim(),
+          spotifyUrl: song.spotifyUrl,
+          spotifyId
+        }
+      },
+      {
+        new: true,
+        runValidators: true
+      }
+    )
+
+    if (!updatedNote) {
+      return res.status(404).json({
+        message: 'Note not found'
+      })
+    }
+
+    res.json(updatedNote)
+  } catch (error) {
+    console.error('Update note error:', error.message)
+
+    res.status(400).json({
+      message: 'Could not update note. Please check your submission.'
+    })
+  }
+})
+
+// DELETE: Remove a note (admin only)
 router.delete('/:id', requireAdmin, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
