@@ -15,6 +15,7 @@ const adminRoutes = require('./routes/admin')
 
 // PARSE JSON REQUESTS
 
+app.set('trust proxy', 1)
 app.use(express.json())
 
 // ADMIN SESSION CONFIGURATION

@@ -1,12 +1,20 @@
 
 const prohibitedWords = [
-  'exampleword',
-  'anotherexample'
+  'kys',
+  'keys'
 ]
 
 const prohibitedPhrases = [
-  'example phrase',
-  'another abusive phrase'
+  'i will kill you',
+  'you should die',
+  'go kill yourself',
+  'i am going to hurt you',
+  'you deserve to be hurt',
+  'nobody wants you here',
+  'people like you do not belong here',
+  'you should be attacked',
+  'i will find you and hurt you',
+  'you deserve to be harassed'
 ]
 
 // Normalize text before checking it
